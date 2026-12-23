@@ -21,6 +21,7 @@
   #sens-row input[type=range] { width: 220px; accent-color: #1a73e8; cursor: pointer; }
   #sens-row input[type=range]:disabled { opacity: 0.4; cursor: default; }
   #sens-val { min-width: 3em; text-align: left; color: #ddd; }
+  #notify-row label { color: #ddd; cursor: pointer; }
   #setup .note[hidden] { display: none; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
   button, input[type=file]::file-selector-button {
@@ -60,6 +61,9 @@
     <span id="sens-val">3.0</span>
   </div>
   <div id="sens-note" class="note" hidden>Mouse sensitivity needs an engine rebuild (see wasm/README.md).</div>
+  <div class="row" id="notify-row">
+    <label><input id="notify" type="checkbox" checked> Show console messages in corner</label>
+  </div>
   <div id="stale" hidden style="color:#ffd27a;font-size:16px;font-weight:bold;max-width:560px;line-height:1.5;">A newer version of the game is available. Press <b>Ctrl+Shift+R</b> to reload this page, then you can play.</div>
   <div id="status">Loading engine...</div>
   <div class="note">Game files never leave your device. Only the engine code is downloaded.</div>
@@ -154,6 +158,16 @@
   }
   sensEl.oninput = function () { applySensitivity(parseFloat(sensEl.value)); };
 
+  /* Corner console messages (con_notify). Default on. */
+  var notifyEl = document.getElementById('notify');
+  var notifyFn = null;
+  notifyEl.checked = localStorage.getItem('ra_con_notify') !== '0';
+  function applyNotify() {
+    localStorage.setItem('ra_con_notify', notifyEl.checked ? '1' : '0');
+    if (notifyFn) notifyFn(notifyEl.checked ? 1 : 0);
+  }
+  notifyEl.onchange = applyNotify;
+
   function bindBackbuffer() {
     backbufferFn = Module.cwrap('RA_SetBackbuffer', null, ['number', 'number']);
     widescreenFn = Module.cwrap('RA_SetWidescreen', null, ['number']);
@@ -163,6 +177,12 @@
     } else {
       sensEl.disabled = true;
       document.getElementById('sens-note').hidden = false;
+    }
+    if (typeof Module['_RA_SetConNotify'] === 'function') {
+      notifyFn = Module.cwrap('RA_SetConNotify', null, ['number']);
+      notifyFn(notifyEl.checked ? 1 : 0);
+    } else {
+      notifyEl.disabled = true;
     }
     requestBackbuffer();
   }
@@ -241,6 +261,7 @@
       sensFn(startSens);
       appendLog('Mouse sensitivity sent to engine: ' + startSens.toFixed(1));
     }
+    if (notifyFn) notifyFn(notifyEl.checked ? 1 : 0);
     setupEl.style.display = 'none';
     canvasEl.style.display = 'block';
     canvasEl.focus();

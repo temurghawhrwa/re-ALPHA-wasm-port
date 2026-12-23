@@ -532,6 +532,19 @@ const char *RA_BuildId(void)
 	return RA_BUILD_ID;
 }
 
+/* Corner console messages (con_notify), set from the page checkbox. Like the
+ * sensitivity value it is applied once the cvars exist, and queued after the
+ * startup scripts so a saved config.cfg cannot override it. */
+static int g_ConNotifyPending = 1;
+static int g_ConNotifyHave = 0;
+
+/* Exported to the page (see EXPORTED_FUNCTIONS in CMakeLists.txt). */
+void RA_SetConNotify(int on)
+{
+	g_ConNotifyPending = on ? 1 : 0;
+	g_ConNotifyHave = 1;
+}
+
 /* Exported to the page (see EXPORTED_FUNCTIONS in CMakeLists.txt). */
 void RA_SetSensitivity(float value)
 {
@@ -557,6 +570,14 @@ int IN_RegisterCvars(void)
 		 * so it runs last and wins. */
 		sprintf(cmdbuf, "\nsensitivity %f\n", g_SensPending);
 		Cbuf_AddText(cmdbuf);
+	}
+	if (g_ConNotifyHave)
+	{
+		char notifybuf[64];
+
+		Cvar_SetValue("con_notify", (float)g_ConNotifyPending);
+		sprintf(notifybuf, "\ncon_notify %d\n", g_ConNotifyPending);
+		Cbuf_AddText(notifybuf);
 	}
 	Cvar_RegisterVariable(&m_pitch);
 	Cvar_RegisterVariable(&m_yaw);

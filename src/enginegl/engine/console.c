@@ -42,6 +42,8 @@ static int		con_update_lock;
 int				con_forcedup;
 static float	con_cursorspeed = 4.0f;
 static cvar_t	con_notifytime = { "con_notifytime", "3" };
+/* 1 = show recent console lines in the corner during play, 0 = hide them. */
+static cvar_t	con_notify = { "con_notify", "1", true };
 static char		con_debug_buffer[4096];
 
 extern char		key_lines[32][256];
@@ -241,6 +243,7 @@ void Con_Init(void)
 	Con_Printf("Console initialized.\n");
 
 	Cvar_RegisterVariable(&con_notifytime);
+	Cvar_RegisterVariable(&con_notify);
 	Cmd_AddCommand("toggleconsole", Con_ToggleConsole_f);
 	Cmd_AddCommand("messagemode", Con_MessageMode_f);
 	Cmd_AddCommand("messagemode2", Con_MessageMode2_f);
@@ -397,6 +400,7 @@ void Con_DrawNotify(void)
 
 	y = 0;
 
+	if (con_notify.value != 0.0f)
 	for (i = con_current - 3; i <= con_current; i++)
 	{
 		if (i >= 0)

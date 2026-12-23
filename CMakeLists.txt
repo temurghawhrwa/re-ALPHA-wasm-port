@@ -54,7 +54,7 @@ set(RA_LINK_FLAGS
   -sFORCE_FILESYSTEM=1
   -sNO_EXIT_RUNTIME=1
   -sEXPORTED_RUNTIME_METHODS=callMain,ccall,cwrap,FS
-  -sEXPORTED_FUNCTIONS=_main,_RA_SetBackbuffer,_RA_SetWidescreen,_RA_SetSensitivity,_RA_BuildId
+  -sEXPORTED_FUNCTIONS=_main,_RA_SetBackbuffer,_RA_SetWidescreen,_RA_SetSensitivity,_RA_BuildId,_RA_SetConNotify
   -sINVOKE_RUN=0
   # The engine and game module call through function pointers cast to other
   # signatures (MSVC allowed this). WebAssembly checks signatures exactly, so
