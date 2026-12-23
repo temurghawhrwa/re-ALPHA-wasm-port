@@ -1,0 +1,12 @@
+diff a/src/enginegl/engine/decal.c b/src/enginegl/engine/decal.c	(rejected hunks)
+@@ -403,8 +403,8 @@
+ 			texture_t *decalTexture = (texture_t *)Draw_GetDecal(decal->texture);
+ 			GL_Bind(decalTexture->gl_texturenum);
+ 
+-			glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (float)GL_CLAMP);
+-			glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (float)GL_CLAMP);
++			glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (float)GL_CLAMP_TO_EDGE);
++			glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (float)GL_CLAMP_TO_EDGE);
+ 
+ 			texture_t *baseTexture = surf->texinfo->texture;
+ 			const float scaleS = (float)baseTexture->width * decal->scale / (float)decalTexture->width;

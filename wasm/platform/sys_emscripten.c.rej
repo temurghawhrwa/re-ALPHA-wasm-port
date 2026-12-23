@@ -1,0 +1,27 @@
+diff a/wasm/platform/sys_emscripten.c b/wasm/platform/sys_emscripten.c	(rejected hunks)
+@@ -369,17 +369,18 @@
+ 	Host_Frame((float)frametime);
+ }
+ 
+-int main(void)
+-{
+-	/* Browser builds run with fake DMA sound until the Web Audio backend is in
+-	 * place (see snd_web.c). Arguments are fixed because a plain main() keeps
+-	 * the entry point exported; Emscripten renames main(argc, argv). */
++int main(int argc, char **argv)
++{
++	/* callMain([...]) from shell.html supplies +map etc. Fallback if none. */
+ 	static char cwd[1024] = "/";
+-	static char *args[] = { "enginegl", "-simsound", NULL };
++	static char *fallback_args[] = { "enginegl", NULL };
+ 	size_t heapsize = 0x4000000; /* 64 MB; the engine grows its own heaps */
+ 	void *membase;
+ 
+-	COM_InitArgv(2, args);
++	if (argc > 0 && argv)
++		COM_InitArgv(argc, argv);
++	else
++		COM_InitArgv(1, fallback_args);
+ 
+ 	membase = malloc(heapsize);
+ 	if (!membase)

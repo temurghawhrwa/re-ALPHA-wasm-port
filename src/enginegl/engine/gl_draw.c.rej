@@ -1,0 +1,25 @@
+diff a/src/enginegl/engine/gl_draw.c b/src/enginegl/engine/gl_draw.c	(rejected hunks)
+@@ -780,9 +788,9 @@
+ 
+ 	glBegin(GL_QUADS);
+ 	glVertex2f(0.0f, 0.0f);
+-	glVertex2f(320.0f, 0.0f);
+-	glVertex2f(320.0f, 200.0f);
+-	glVertex2f(0.0f, 200.0f);
++	glVertex2f((float)vid.width, 0.0f);
++	glVertex2f((float)vid.width, (float)vid.height);
++	glVertex2f(0.0f, (float)vid.height);
+ 	glEnd();
+ 
+ 	glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+@@ -828,7 +836,9 @@
+ 	glViewport(glx, gly, glwidth, glheight);
+ 	glMatrixMode(GL_PROJECTION);
+ 	glLoadIdentity();
+-	glOrtho(0.0, 320.0, 200.0, 0.0, -99999.0, 99999.0);
++	/* Menu/HUD use pixel coords and center with (vid.width-320)/2.
++	 * Ortho must match the framebuffer size, not a fixed 320x200. */
++	glOrtho(0.0, (double)vid.width, (double)vid.height, 0.0, -99999.0, 99999.0);
+ 	glMatrixMode(GL_MODELVIEW);
+ 	glLoadIdentity();
+ 

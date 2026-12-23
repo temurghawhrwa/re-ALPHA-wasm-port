@@ -1,0 +1,16 @@
+diff a/src/enginegl/engine/glquake.h b/src/enginegl/engine/glquake.h	(rejected hunks)
+@@ -109,6 +109,14 @@
+ 
+  // Render modes
+ #ifdef __EMSCRIPTEN__
++/* WebGL has no GL_CLAMP (0x2900); only GL_CLAMP_TO_EDGE. */
++#ifndef GL_CLAMP_TO_EDGE
++#define GL_CLAMP_TO_EDGE 0x812F
++#endif
++#ifdef GL_CLAMP
++#undef GL_CLAMP
++#endif
++#define GL_CLAMP GL_CLAMP_TO_EDGE
+ /* Desktop GL accepts the component counts 3 and 4 as internal formats. WebGL
+  * does not, and it requires the internal format to match the RGBA pixel data
+  * the engine uploads. Everything is uploaded as RGBA (opaque texels have alpha

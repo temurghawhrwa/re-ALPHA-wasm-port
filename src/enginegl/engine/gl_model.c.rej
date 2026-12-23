@@ -1,0 +1,35 @@
+diff a/src/enginegl/engine/gl_model.c b/src/enginegl/engine/gl_model.c	(rejected hunks)
+@@ -532,8 +532,31 @@
+ 		if (Q_strncmp(mt->name, "sky", 3))
+ 		{
+ 			gl_texturemode = GL_LINEAR_MIPMAP_NEAREST;
+-			tx->gl_texturenum =
+-				GL_LoadTexture(mt->name, tx->width, tx->height, (byte *)(tx + 1), 1, 0, tx->palette);
++			{
++				/* '{' prefix or any index-255 texel => transparent texture */
++				int tex_alpha = (mt->name[0] == '{') ? 1 : 0;
++				if (!tex_alpha)
++				{
++					const byte *px = (const byte *)(tx + 1);
++					const int n = tx->width * tx->height;
++					int k;
++					for (k = 0; k < n; k++)
++					{
++						if (px[k] == 255)
++						{
++							tex_alpha = 1;
++							break;
++						}
++					}
++				}
++				/* Tag transparent textures so R_* paths enable alpha test even
++				 * when the WAD name lacked a leading '{'. */
++				if (tex_alpha && tx->name[0] != '{' && tx->name[0] != '+'
++					&& tx->name[0] != '-' && tx->name[0] != '!')
++					tx->name[0] = '{';
++				tx->gl_texturenum =
++					GL_LoadTexture(tx->name, tx->width, tx->height, (byte *)(tx + 1), 1, tex_alpha, tx->palette);
++			}
+ 			gl_texturemode = GL_LINEAR;
+ 		}
+ 		else

@@ -1,0 +1,305 @@
+diff a/wasm/shell.html b/wasm/shell.html	(rejected hunks)
+@@ -7,21 +7,27 @@
+ <style>
+   html, body { margin: 0; height: 100%; background: #000; color: #ddd;
+                font: 14px system-ui, sans-serif; overflow: hidden; }
+-  /* The drawing buffer is 640x480 (set by the engine). Scale it to fit the page
+-     with 4:3 kept, centered, with black bars. */
++  /* Default: letterbox 4:3. Native/stretch override these via inline style. */
+   #canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+             width: min(100vw, calc(100vh * 4 / 3)); height: min(100vh, calc(100vw * 3 / 4));
+-            display: none; }
++            display: none; image-rendering: pixelated; }
++  #canvas.mode-native,
++  #canvas.mode-stretch {
++            left: 0; top: 0; transform: none;
++            width: 100vw; height: 100vh; }
+   #setup { position: absolute; inset: 0; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+   #setup h1 { font-size: 20px; margin: 0; color: #fff; }
+   #setup p { max-width: 560px; line-height: 1.5; margin: 0; }
+   #setup .note { color: #999; font-size: 12px; }
+   #status { color: #9cf; min-height: 1.4em; }
++  .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+   button, input[type=file]::file-selector-button {
+     background: #222; color: #eee; border: 1px solid #555; padding: 8px 14px;
+     border-radius: 4px; cursor: pointer; font: inherit; }
+   button:hover { background: #333; }
++  button.active { background: #345; border-color: #6af; }
++  button:disabled { opacity: 0.5; cursor: default; }
+   #log { position: absolute; left: 8px; bottom: 8px; right: 8px; max-height: 30%;
+          overflow: auto; font: 12px monospace; color: #888; white-space: pre-wrap;
+          pointer-events: none; }
+@@ -36,10 +42,16 @@
+      copy of Half-Life Alpha. It is stored in this browser (IndexedDB) and stays there
+      until you remove it, so you only need to do this once.</p>
+   <input id="pick" type="file" webkitdirectory directory multiple hidden>
+-  <div>
++  <div class="row">
+     <button id="choose">Choose valve folder</button>
+     <button id="start" hidden>Start game</button>
++    <button id="demotest" hidden title="Start and run: map demotest">demotest map</button>
+     <button id="forget" hidden>Remove stored game files</button>
++  </div>
++  <div class="row" id="display-opts">
++    <button type="button" id="res-letterbox" class="active" title="640×480, keep 4:3 with black bars">4:3 letterbox</button>
++    <button type="button" id="res-stretch" title="640×480 internal, stretched to fill the tab">Stretch image</button>
++    <button type="button" id="res-native" title="Render at the tab's pixel size">Fit tab resolution</button>
+   </div>
+   <div id="status">Loading engine...</div>
+   <div class="note">Game files never leave your device. Only the engine code is downloaded.</div>
+@@ -52,6 +64,9 @@
+   var setupEl = document.getElementById('setup');
+   var canvasEl = document.getElementById('canvas');
+ 
++  /* displayMode: 'letterbox' | 'stretch' | 'native' */
++  var displayMode = localStorage.getItem('ra_display_mode') || 'letterbox';
++
+   function setStatus(msg) { statusEl.textContent = msg; }
+   function appendLog(msg) {
+     logEl.textContent += msg + '\n';
+@@ -59,14 +74,66 @@
+     if (logEl.textContent.length > 20000) logEl.textContent = logEl.textContent.slice(-10000);
+   }
+ 
++  function setActiveButton(id) {
++    ['res-letterbox', 'res-stretch', 'res-native'].forEach(function (bid) {
++      var el = document.getElementById(bid);
++      if (el) el.classList.toggle('active', bid === id);
++    });
++  }
++
++  function applyDisplayMode(mode) {
++    displayMode = mode;
++    localStorage.setItem('ra_display_mode', mode);
++    canvasEl.classList.remove('mode-native', 'mode-stretch');
++
++    if (mode === 'native') {
++      var w = Math.max(320, window.innerWidth | 0) & ~1;
++      var h = Math.max(240, window.innerHeight | 0) & ~1;
++      canvasEl.width = w;
++      canvasEl.height = h;
++      canvasEl.classList.add('mode-native');
++      setActiveButton('res-native');
++      setStatus('Display: fit tab (' + w + '×' + h + ')');
++    } else if (mode === 'stretch') {
++      canvasEl.width = 640;
++      canvasEl.height = 480;
++      canvasEl.classList.add('mode-stretch');
++      setActiveButton('res-stretch');
++      setStatus('Display: stretch 4:3 to tab');
++    } else {
++      canvasEl.width = 640;
++      canvasEl.height = 480;
++      setActiveButton('res-letterbox');
++      setStatus('Display: 4:3 letterbox');
++    }
++  }
++
++  document.getElementById('res-letterbox').onclick = function () { applyDisplayMode('letterbox'); };
++  document.getElementById('res-stretch').onclick = function () { applyDisplayMode('stretch'); };
++  document.getElementById('res-native').onclick = function () { applyDisplayMode('native'); };
++  applyDisplayMode(displayMode);
++
+   var Module = {
+     canvas: canvasEl,
+     print: function (text) { appendLog(text); },
+     printErr: function (text) { appendLog(text); console.error(text); },
+-    // Mount persistent storage at /valve before the engine starts.
+     preRun: [function () {
+-      FS.mkdirTree('/valve');
+-      FS.mount(FS.filesystems.IDBFS, {}, '/valve');
++      try {
++        FS.mkdirTree('/valve');
++      } catch (e) {}
++      /* Emscripten 3.1.50+: IDBFS is a top-level symbol; FS.filesystems was removed. */
++      var idbfs = (typeof IDBFS !== 'undefined') ? IDBFS
++                : (FS.filesystems && FS.filesystems.IDBFS);
++      if (!idbfs) {
++        console.error('IDBFS not linked; game files will not persist');
++        return;
++      }
++      try {
++        FS.mount(idbfs, {}, '/valve');
++      } catch (e) {
++        /* already mounted after a hot reload */
++        console.warn('IDBFS mount:', e);
++      }
+       Module.addRunDependency('load-game-files');
+       FS.syncfs(true, function (err) {
+         if (err) console.error('IndexedDB load failed', err);
+@@ -76,47 +143,64 @@
+     onRuntimeInitialized: function () { onEngineReady(); }
+   };
+ 
+-  // Files under /valve that the user has already stored.
+   function storedFileCount() {
+     var count = 0;
+-    (function walk(dir) {
+-      FS.readdir(dir).forEach(function (name) {
+-        if (name === '.' || name === '..') return;
+-        var path = dir + '/' + name;
+-        var st = FS.stat(path);
+-        if (FS.isDir(st.mode)) walk(path); else count++;
+-      });
+-    })('/valve');
++    try {
++      (function walk(dir) {
++        FS.readdir(dir).forEach(function (name) {
++          if (name === '.' || name === '..') return;
++          var path = dir + '/' + name;
++          var st = FS.stat(path);
++          if (FS.isDir(st.mode)) walk(path); else count++;
++        });
++      })('/valve');
++    } catch (e) {
++      console.error(e);
++    }
+     return count;
+   }
+ 
+-  function startEngine() {
++  function startEngine(mapName) {
++    /* Re-apply mode so native picks up current tab size right before start. */
++    applyDisplayMode(displayMode);
+     setupEl.style.display = 'none';
+     canvasEl.style.display = 'block';
+     canvasEl.focus();
+-    Module.callMain([]);
++    var args = [];
++    if (mapName) {
++      args.push('+map', mapName);
++      setStatus('Starting map ' + mapName + '...');
++    }
++    Module.callMain(args);
++  }
++
++  function showStartControls(count) {
++    setStatus(count > 0
++      ? ('Found ' + count + ' stored game files.')
++      : 'No game files stored yet.');
++    document.getElementById('start').hidden = count === 0;
++    document.getElementById('demotest').hidden = count === 0;
++    document.getElementById('forget').hidden = count === 0;
++    document.getElementById('choose').hidden = false;
++    document.getElementById('start').onclick = function () { startEngine(null); };
++    document.getElementById('demotest').onclick = function () { startEngine('demotest'); };
++    if (count > 0 && new URLSearchParams(location.search).has('autostart')) {
++      var m = new URLSearchParams(location.search).get('map') || null;
++      startEngine(m);
++    }
+   }
+ 
+   function onEngineReady() {
+-    var count = storedFileCount();
+-    if (count > 0) {
+-      setStatus('Found ' + count + ' stored game files.');
+-      document.getElementById('start').hidden = false;
+-      document.getElementById('forget').hidden = false;
+-      document.getElementById('start').onclick = startEngine;
+-      if (new URLSearchParams(location.search).has('autostart')) startEngine();
+-    } else {
+-      setStatus('No game files stored yet.');
+-      document.getElementById('choose').hidden = false;
+-    }
+-  }
+-
+-  // Keep only the part of the picked path that starts at valve/.
++    showStartControls(storedFileCount());
++  }
++
+   function valvePath(relPath) {
+-    var parts = relPath.split('/');
++    var parts = relPath.replace(/\\/g, '/').split('/');
+     for (var i = 0; i < parts.length; i++) {
+       if (parts[i].toLowerCase() === 'valve') return parts.slice(i).join('/');
+     }
++    /* User may have selected the valve folder itself — webkitRelativePath is then "file" only. */
++    if (parts.length === 1) return 'valve/' + parts[0];
+     return null;
+   }
+ 
+@@ -140,51 +224,65 @@
+   };
+ 
+   document.getElementById('pick').onchange = async function (ev) {
+-    var files = Array.prototype.slice.call(ev.target.files);
++    var files = Array.prototype.slice.call(ev.target.files || []);
++    if (!files.length) {
++      setStatus('No files selected.');
++      return;
++    }
++
+     var kept = files.map(function (f) {
+       return { file: f, rel: valvePath(f.webkitRelativePath || f.name) };
+     }).filter(function (x) { return x.rel; });
+ 
++    /* If nothing matched "valve/", assume the picked folder *is* valve and prefix it. */
+     if (kept.length === 0) {
+-      setStatus('That folder has no "valve" directory. Pick the valve folder itself or the game folder that contains it.');
+-      return;
++      kept = files.map(function (f) {
++        var rel = (f.webkitRelativePath || f.name).replace(/\\/g, '/');
++        return { file: f, rel: 'valve/' + rel };
++      });
+     }
+ 
+     document.getElementById('choose').disabled = true;
+     try {
+       for (var i = 0; i < kept.length; i++) {
+-        var target = '/' + kept[i].rel;
++        var target = '/' + kept[i].rel.replace(/^\/+/, '');
+         var dir = target.substring(0, target.lastIndexOf('/'));
+-        FS.mkdirTree(dir);
++        if (dir) FS.mkdirTree(dir);
+         FS.writeFile(target, await readFile(kept[i].file));
+-        if (i % 50 === 0) setStatus('Copying game files... ' + (i + 1) + ' / ' + kept.length);
++        if (i % 40 === 0) setStatus('Copying game files... ' + (i + 1) + ' / ' + kept.length);
+       }
+       setStatus('Saving to browser storage...');
+       await syncToStore();
+       setStatus('Saved ' + kept.length + ' files.');
+-      document.getElementById('choose').hidden = true;
+       document.getElementById('start').hidden = false;
+       document.getElementById('forget').hidden = false;
+-      document.getElementById('start').onclick = startEngine;
++      document.getElementById('start').onclick = function () { startEngine(null); };
++      document.getElementById('demotest').hidden = false;
++      document.getElementById('demotest').onclick = function () { startEngine('demotest'); };
+     } catch (err) {
+       console.error(err);
+-      setStatus('Copy failed: ' + err);
++      setStatus('Copy failed: ' + (err && err.message ? err.message : err));
+     } finally {
+       document.getElementById('choose').disabled = false;
++      ev.target.value = '';
+     }
+   };
+ 
+   document.getElementById('forget').onclick = async function () {
+     if (!confirm('Remove the stored game files from this browser?')) return;
+-    (function wipe(dir) {
+-      FS.readdir(dir).forEach(function (name) {
+-        if (name === '.' || name === '..') return;
+-        var path = dir + '/' + name;
+-        if (FS.isDir(FS.stat(path).mode)) { wipe(path); FS.rmdir(path); }
+-        else FS.unlink(path);
+-      });
+-    })('/valve');
+-    await syncToStore();
++    try {
++      (function wipe(dir) {
++        FS.readdir(dir).forEach(function (name) {
++          if (name === '.' || name === '..') return;
++          var path = dir + '/' + name;
++          if (FS.isDir(FS.stat(path).mode)) { wipe(path); FS.rmdir(path); }
++          else FS.unlink(path);
++        });
++      })('/valve');
++      await syncToStore();
++    } catch (e) {
++      console.error(e);
++    }
+     location.reload();
+   };
+ </script>

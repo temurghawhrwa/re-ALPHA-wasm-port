@@ -1,0 +1,64 @@
+diff a/src/enginegl/engine/gl_rsurf.c b/src/enginegl/engine/gl_rsurf.c	(rejected hunks)
+@@ -411,8 +411,15 @@
+ 	}
+ 	else
+ 	{
++		int alpha_pipe;
+ 		t = R_TextureAnimation(s);
+ 		GL_Bind(t->gl_texturenum);
++		alpha_pipe = (t->name[0] == '{');
++		if (alpha_pipe)
++		{
++			glEnable(GL_ALPHA_TEST);
++			glAlphaFunc(GL_GREATER, 0.666f);
++		}
+ 
+ 		glBegin(GL_TRIANGLE_FAN); /* was GL_POLYGON: convex, same result, WebGL has no polygon primitive */
+ 		v = p->verts[0];
+@@ -423,8 +430,13 @@
+ 		}
+ 		glEnd();
+ 
++		if (alpha_pipe)
++			glDisable(GL_ALPHA_TEST);
++
++		/* Lightmap: depth-equal so transparent glass holes are not filled. */
+ 		GL_Bind(lightmap_textures + s->lightmaptexturenum);
+ 		glEnable(GL_BLEND);
++		glDepthFunc(GL_EQUAL);
+ 
+ 		glBegin(GL_TRIANGLE_FAN); /* was GL_POLYGON: convex, same result, WebGL has no polygon primitive */
+ 		v = p->verts[0];
+@@ -435,6 +447,7 @@
+ 		}
+ 		glEnd();
+ 
++		glDepthFunc(GL_LEQUAL);
+ 		glDisable(GL_BLEND);
+ 	}
+ }
+@@ -610,7 +623,14 @@
+ 	}
+ 	else
+ 	{
++		int alpha_pipe = (t->name[0] == '{');
+ 		p = fa->polys;
++
++		if (alpha_pipe)
++		{
++			glEnable(GL_ALPHA_TEST);
++			glAlphaFunc(GL_GREATER, 0.666f);
++		}
+ 
+ 		if (currententity->rendermode == 1)
+ 		{
+@@ -622,6 +642,9 @@
+ 		{
+ 			DrawGLPoly(p);
+ 		}
++
++		if (alpha_pipe)
++			glDisable(GL_ALPHA_TEST);
+ 
+ 		base = lightmaps + fa->lightmaptexturenum * 128 * 128 * gl_lightmap_bytes;
+ 		p->chain = lightmap_polys[fa->lightmaptexturenum];

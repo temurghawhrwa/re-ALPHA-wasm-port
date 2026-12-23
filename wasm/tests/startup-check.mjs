@@ -1,0 +1,15 @@
+import chromium from '@sparticuz/chromium';
+import puppeteer from 'puppeteer-core';
+const browser = await puppeteer.launch({ executablePath: await chromium.executablePath(), args: [...chromium.args, '--enable-unsafe-swiftshader'], headless: true, defaultViewport: { width: 960, height: 600 } });
+const page = await browser.newPage();
+const logs = [];
+page.on('console', m => logs.push(`[console.${m.type()}] ${m.text()}`));
+page.on('pageerror', e => logs.push(`[pageerror] ${e.message}`));
+await page.goto('http://127.0.0.1:8080/enginegl.html', { waitUntil: 'load' });
+await new Promise(r => setTimeout(r, 6000));
+const status = await page.$eval('#status', e => e.textContent).catch(() => '(no status)');
+const chooseHidden = await page.$eval('#choose', e => e.hidden).catch(() => 'n/a');
+console.log('STATUS:', status, '| choose hidden:', chooseHidden);
+await page.screenshot({ path: '/tmp/pw/shot1.png' });
+console.log('LOGS:\n' + logs.slice(0, 40).join('\n'));
+await browser.close();

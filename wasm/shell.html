@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Half-Life Alpha (re-ALPHA)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #ddd;
+               font: 14px system-ui, sans-serif; overflow: hidden; }
+  /* The canvas CSS size is set by layoutCanvas(). The drawing buffer is 640x480,
+     or the tab's device pixels in fit mode (requestBackbuffer). */
+  #canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+            display: none; image-rendering: pixelated; }
+  #setup { position: absolute; inset: 0; display: flex; flex-direction: column;
+           align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+  #setup h1 { font-size: 20px; margin: 0; color: #fff; }
+  #setup p { max-width: 560px; line-height: 1.5; margin: 0; }
+  #setup .note { color: #999; font-size: 12px; }
+  #status { color: #9cf; min-height: 1.4em; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+  button, input[type=file]::file-selector-button {
+    background: #222; color: #eee; border: 1px solid #555; padding: 8px 14px;
+    border-radius: 4px; cursor: pointer; font: inherit; }
+  button:hover { background: #333; }
+  button.active { background: #345; border-color: #6af; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  #log { position: absolute; left: 8px; bottom: 8px; right: 8px; max-height: 30%;
+         overflow: auto; font: 12px monospace; color: #888; white-space: pre-wrap;
+         pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+
+<div id="setup">
+  <h1>Half-Life Alpha</h1>
+  <p>This build does not include game files. Choose the <b>valve</b> folder from your own
+     copy of Half-Life Alpha. It is stored in this browser (IndexedDB) and stays there
+     until you remove it, so you only need to do this once.</p>
+  <input id="pick" type="file" webkitdirectory directory multiple hidden>
+  <div class="row">
+    <button id="choose">Choose valve folder</button>
+    <button id="start" hidden>Start game</button>
+    <button id="forget" hidden>Remove stored game files</button>
+  </div>
+  <div class="row" id="display-opts">
+    <button type="button" id="res-letterbox" class="active" title="Fit the tab, keep 4:3 with black bars">4:3 letterbox</button>
+    <button type="button" id="res-stretch" title="Fill the tab (aspect ratio not kept)">Stretch to tab</button>
+    <button type="button" id="res-native" title="Largest whole-number scale: sharpest pixels">Whole-number scale</button>
+    <button type="button" id="res-fit" title="Render at this tab's device-pixel size. The 3D view widens to fill a wide tab; menus and HUD keep their 4:3 layout, centred.">Fit tab (widescreen)</button>
+  </div>
+  <div class="row" id="sens-row">
+    <label for="sens">Mouse sensitivity</label>
+    <input id="sens" type="range" min="0.2" max="12" step="0.1" value="3">
+    <span id="sens-val">3.0</span>
+  </div>
+  <div id="status">Loading engine...</div>
+  <div class="note">Game files never leave your device. Only the engine code is downloaded.</div>
+</div>
+<div id="log"></div>
+
+<script>
+  var statusEl = document.getElementById('status');
+  var logEl = document.getElementById('log');
+  var setupEl = document.getElementById('setup');
+  var canvasEl = document.getElementById('canvas');
+
+  /* displayMode: 'letterbox' | 'stretch' | 'native' | 'fit' */
+  var displayMode = localStorage.getItem('ra_display_mode') || 'letterbox';
+
+  var sensEl = document.getElementById('sens');
+  var sensValEl = document.getElementById('sens-val');
+  var sensFn = null;
+  var storedSens = parseFloat(localStorage.getItem('ra_sensitivity'));
+  if (!(storedSens > 0)) storedSens = 3;
+  sensEl.value = storedSens;
+  sensValEl.textContent = storedSens.toFixed(1);
+
+  function applySensitivity(v) {
+    sensValEl.textContent = v.toFixed(1);
+    localStorage.setItem('ra_sensitivity', String(v));
+    if (sensFn) sensFn(v);
+  }
+  sensEl.oninput = function () { applySensitivity(parseFloat(sensEl.value)); };
+
+  function setStatus(msg) { statusEl.textContent = msg; }
+  function appendLog(msg) {
+    logEl.textContent += msg + '\n';
+    logEl.scrollTop = logEl.scrollHeight;
+    if (logEl.textContent.length > 20000) logEl.textContent = logEl.textContent.slice(-10000);
+  }
+
+  function setActiveButton(id) {
+    ['res-letterbox', 'res-stretch', 'res-native', 'res-fit'].forEach(function (bid) {
+      var el = document.getElementById(bid);
+      if (el) el.classList.toggle('active', bid === id);
+    });
+  }
+
+  /* Sizes the CSS box. The drawing buffer is sized by requestBackbuffer(). */
+  function layoutCanvas() {
+    var W = window.innerWidth, H = window.innerHeight;
+    var w, h;
+    canvasEl.style.left = '50%';
+    canvasEl.style.top = '50%';
+    canvasEl.style.transform = 'translate(-50%, -50%)';
+    if (displayMode === 'stretch' || displayMode === 'fit') {
+      w = W; h = H;
+      canvasEl.style.left = '0';
+      canvasEl.style.top = '0';
+      canvasEl.style.transform = 'none';
+    } else if (displayMode === 'native') {
+      /* Largest whole-number multiple of 640x480 that fits: crisp pixels. */
+      var s = Math.floor(Math.min(W / 640, H / 480));
+      if (s < 1) s = Math.min(W / 640, H / 480); /* window smaller than 640x480 */
+      w = 640 * s; h = 480 * s;
+    } else {
+      /* letterbox: the 4:3 box that fits the tab */
+      var k = Math.min(W / 640, H / 480);
+      w = 640 * k; h = 480 * k;
+    }
+    canvasEl.style.width = Math.floor(w) + 'px';
+    canvasEl.style.height = Math.floor(h) + 'px';
+    requestBackbuffer();
+  }
+
+  /* Drawing-buffer size. The fixed modes use 640x480. Fit uses the device
+     pixels of the CSS box, so the engine renders at the tab's resolution.
+     The engine maps its 640x480 layout onto the buffer (sdl_video.c). */
+  var backbufferFn = null;
+  var widescreenFn = null;
+  function requestBackbuffer() {
+    var w = 640, h = 480;
+    if (widescreenFn) widescreenFn(displayMode === 'fit' ? 1 : 0);
+    if (displayMode === 'fit') {
+      var dpr = window.devicePixelRatio || 1;
+      w = Math.round(parseFloat(canvasEl.style.width) * dpr);
+      h = Math.round(parseFloat(canvasEl.style.height) * dpr);
+      if (!(w > 0 && h > 0)) { w = 640; h = 480; }
+      /* keep 4:3 when capping the size */
+      if (w > 4096) { h = Math.round(h * 4096 / w); w = 4096; }
+      if (h > 4096) { w = Math.round(w * 4096 / h); h = 4096; }
+    }
+    if (backbufferFn) backbufferFn(w, h);
+  }
+
+  function bindBackbuffer() {
+    backbufferFn = Module.cwrap('RA_SetBackbuffer', null, ['number', 'number']);
+    widescreenFn = Module.cwrap('RA_SetWidescreen', null, ['number']);
+    sensFn = Module.cwrap('RA_SetSensitivity', null, ['number']);
+    sensFn(parseFloat(sensEl.value));
+    requestBackbuffer();
+  }
+
+  function applyDisplayMode(mode) {
+    displayMode = mode;
+    localStorage.setItem('ra_display_mode', mode);
+    layoutCanvas();
+    setActiveButton('res-' + mode);
+    var names = { letterbox: '4:3 fit', stretch: 'stretch to tab', native: 'whole-number scale',
+                  fit: 'fit tab (widescreen)' };
+    setStatus('Display: ' + names[mode]);
+  }
+
+  window.addEventListener('resize', layoutCanvas);
+
+  document.getElementById('res-letterbox').onclick = function () { applyDisplayMode('letterbox'); };
+  document.getElementById('res-stretch').onclick = function () { applyDisplayMode('stretch'); };
+  document.getElementById('res-native').onclick = function () { applyDisplayMode('native'); };
+  document.getElementById('res-fit').onclick = function () { applyDisplayMode('fit'); };
+  applyDisplayMode(displayMode);
+
+  var Module = {
+    canvas: canvasEl,
+    print: function (text) { appendLog(text); },
+    printErr: function (text) { appendLog(text); console.error(text); },
+    preRun: [function () {
+      try {
+        FS.mkdirTree('/valve');
+      } catch (e) {}
+      /* Emscripten 3.1.50+: IDBFS is a top-level symbol; FS.filesystems was removed. */
+      var idbfs = (typeof IDBFS !== 'undefined') ? IDBFS
+                : (FS.filesystems && FS.filesystems.IDBFS);
+      if (!idbfs) {
+        console.error('IDBFS not linked; game files will not persist');
+        return;
+      }
+      try {
+        FS.mount(idbfs, {}, '/valve');
+      } catch (e) {
+        /* already mounted after a hot reload */
+        console.warn('IDBFS mount:', e);
+      }
+      Module.addRunDependency('load-game-files');
+      FS.syncfs(true, function (err) {
+        if (err) console.error('IndexedDB load failed', err);
+        Module.removeRunDependency('load-game-files');
+      });
+    }],
+    onRuntimeInitialized: function () { bindBackbuffer(); onEngineReady(); }
+  };
+
+  function storedFileCount() {
+    var count = 0;
+    try {
+      (function walk(dir) {
+        FS.readdir(dir).forEach(function (name) {
+          if (name === '.' || name === '..') return;
+          var path = dir + '/' + name;
+          var st = FS.stat(path);
+          if (FS.isDir(st.mode)) walk(path); else count++;
+        });
+      })('/valve');
+    } catch (e) {
+      console.error(e);
+    }
+    return count;
+  }
+
+  function startEngine() {
+    /* One-time: set the fixed engine drawing size before the engine starts. */
+    /* Drawing-buffer size comes from requestBackbuffer() and the engine's VID_Init. */
+    applyDisplayMode(displayMode);
+    setupEl.style.display = 'none';
+    canvasEl.style.display = 'block';
+    canvasEl.focus();
+    Module.callMain([]);
+  }
+
+  function showStartControls(count) {
+    setStatus(count > 0
+      ? ('Found ' + count + ' stored game files.')
+      : 'No game files stored yet.');
+    document.getElementById('start').hidden = count === 0;
+    document.getElementById('forget').hidden = count === 0;
+    document.getElementById('choose').hidden = false;
+    document.getElementById('start').onclick = startEngine;
+    if (count > 0 && new URLSearchParams(location.search).has('autostart')) startEngine();
+  }
+
+  function onEngineReady() {
+    showStartControls(storedFileCount());
+  }
+
+  function valvePath(relPath) {
+    var parts = relPath.replace(/\\/g, '/').split('/');
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].toLowerCase() === 'valve') return parts.slice(i).join('/');
+    }
+    /* User may have selected the valve folder itself — webkitRelativePath is then "file" only. */
+    if (parts.length === 1) return 'valve/' + parts[0];
+    return null;
+  }
+
+  function readFile(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(new Uint8Array(reader.result)); };
+      reader.onerror = function () { reject(reader.error); };
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  function syncToStore() {
+    return new Promise(function (resolve, reject) {
+      FS.syncfs(false, function (err) { err ? reject(err) : resolve(); });
+    });
+  }
+
+  document.getElementById('choose').onclick = function () {
+    document.getElementById('pick').click();
+  };
+
+  document.getElementById('pick').onchange = async function (ev) {
+    var files = Array.prototype.slice.call(ev.target.files || []);
+    if (!files.length) {
+      setStatus('No files selected.');
+      return;
+    }
+
+    var kept = files.map(function (f) {
+      return { file: f, rel: valvePath(f.webkitRelativePath || f.name) };
+    }).filter(function (x) { return x.rel; });
+
+    /* If nothing matched "valve/", assume the picked folder *is* valve and prefix it. */
+    if (kept.length === 0) {
+      kept = files.map(function (f) {
+        var rel = (f.webkitRelativePath || f.name).replace(/\\/g, '/');
+        return { file: f, rel: 'valve/' + rel };
+      });
+    }
+
+    document.getElementById('choose').disabled = true;
+    try {
+      for (var i = 0; i < kept.length; i++) {
+        var target = '/' + kept[i].rel.replace(/^\/+/, '');
+        var dir = target.substring(0, target.lastIndexOf('/'));
+        if (dir) FS.mkdirTree(dir);
+        FS.writeFile(target, await readFile(kept[i].file));
+        if (i % 40 === 0) setStatus('Copying game files... ' + (i + 1) + ' / ' + kept.length);
+      }
+      setStatus('Saving to browser storage...');
+      await syncToStore();
+      setStatus('Saved ' + kept.length + ' files.');
+      document.getElementById('start').hidden = false;
+      document.getElementById('forget').hidden = false;
+      document.getElementById('start').onclick = startEngine;
+    } catch (err) {
+      console.error(err);
+      setStatus('Copy failed: ' + (err && err.message ? err.message : err));
+    } finally {
+      document.getElementById('choose').disabled = false;
+      ev.target.value = '';
+    }
+  };
+
+  document.getElementById('forget').onclick = async function () {
+    if (!confirm('Remove the stored game files from this browser?')) return;
+    try {
+      (function wipe(dir) {
+        FS.readdir(dir).forEach(function (name) {
+          if (name === '.' || name === '..') return;
+          var path = dir + '/' + name;
+          if (FS.isDir(FS.stat(path).mode)) { wipe(path); FS.rmdir(path); }
+          else FS.unlink(path);
+        });
+      })('/valve');
+      await syncToStore();
+    } catch (e) {
+      console.error(e);
+    }
+    location.reload();
+  };
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>
