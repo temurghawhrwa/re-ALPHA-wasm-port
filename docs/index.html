@@ -162,10 +162,12 @@
   var notifyEl = document.getElementById('notify');
   var notifyFn = null;
   notifyEl.checked = localStorage.getItem('ra_con_notify') !== '0';
+  logEl.style.display = notifyEl.checked ? '' : 'none';
   function applyNotify() {
-    localStorage.setItem('ra_con_notify', notifyEl.checked ? '1' : '0');
-    if (notifyFn) notifyFn(notifyEl.checked ? 1 : 0);
-  }
+  localStorage.setItem('ra_con_notify', notifyEl.checked ? '1' : '0');
+  logEl.style.display = notifyEl.checked ? '' : 'none';
+  if (notifyFn) notifyFn(notifyEl.checked ? 1 : 0);
+}
   notifyEl.onchange = applyNotify;
 
   function bindBackbuffer() {
